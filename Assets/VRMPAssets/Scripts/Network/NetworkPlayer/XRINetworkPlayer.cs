@@ -317,6 +317,35 @@ namespace XRMultiplayer
             m_VoiceChat.selfMuted.Subscribe(SelfMutedChanged);
             m_VoiceChat.ToggleSelfMute(true, true);
 
+            // Teleport the local player to their assigned seat at the table.
+            // Position goes through XROrigin.MoveCameraToWorldLocation so the camera
+            // (not just the origin pivot) lands at the right spot; rotation is applied
+            // to the Camera Floor Offset object — rotating the XR Origin root breaks
+            // controller ray interactors.
+            if (PlayerSeatManager.Instance != null && m_XROrigin != null)
+            {
+                Pose seatPose = PlayerSeatManager.Instance.GetSeatPose(
+                    PlayerSeatManager.Instance.GetSeatIndexForClient(NetworkObject.OwnerClientId));
+
+                float headHeight = m_HeadOrigin != null
+                    ? Mathf.Max(0.5f, m_HeadOrigin.position.y - m_XROrigin.transform.position.y)
+                    : 1.6f;
+                m_XROrigin.MoveCameraToWorldLocation(seatPose.position + Vector3.up * headHeight);
+
+                var floorOffset = m_XROrigin.CameraFloorOffsetObject != null
+                    ? m_XROrigin.CameraFloorOffsetObject.transform
+                    : m_XROrigin.transform;
+                Vector3 currentFwd = floorOffset.forward;
+                currentFwd.y = 0f;
+                Vector3 desiredFwd = seatPose.rotation * Vector3.forward;
+                desiredFwd.y = 0f;
+                if (currentFwd.sqrMagnitude > 0.001f && desiredFwd.sqrMagnitude > 0.001f)
+                {
+                    float deltaYaw = Vector3.SignedAngle(currentFwd.normalized, desiredFwd.normalized, Vector3.up);
+                    floorOffset.Rotate(0f, deltaYaw, 0f, Space.World);
+                }
+            }
+
             onSpawnedLocal?.Invoke();
         }
 
@@ -356,6 +385,14 @@ namespace XRMultiplayer
         {
             // Add player to XRINetworkManager.
             XRINetworkGameManager.Instance.PlayerJoined(NetworkObject.OwnerClientId);
+
+            // Anchor the avatar root (name tag, body) at the player's assigned seat.
+            if (PlayerSeatManager.Instance != null)
+            {
+                Pose seatPose = PlayerSeatManager.Instance.GetSeatPose(
+                    PlayerSeatManager.Instance.GetSeatIndexForClient(NetworkObject.OwnerClientId));
+                transform.SetPositionAndRotation(seatPose.position, seatPose.rotation);
+            }
 
             // Update Color and Name.
             UpdatePlayerColor(Color.white, m_PlayerColor.Value);

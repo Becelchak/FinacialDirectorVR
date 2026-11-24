@@ -1,0 +1,9 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <ui:VisualElement name="hud-root" style="flex-direction: row; justify-content: center; align-items: flex-start; padding-top: 16px;">
+        <ui:VisualElement style="flex-direction: row; align-items: center; padding: 10px 18px; background-color: rgba(20, 20, 25, 0.85); border-radius: 10px;">
+            <ui:Label name="turn-label" text="Ход: —" style="color: rgb(240, 240, 245); font-size: 18px; -unity-font-style: bold; margin-right: 16px;"/>
+            <ui:Label name="turn-hint" text="Ваш ход" style="color: rgb(140, 220, 140); font-size: 15px; margin-right: 16px; display: none;"/>
+            <ui:Button name="end-turn-button" text="ЗАВЕРШИТЬ ХОД" style="background-color: rgb(60, 140, 80); color: white; font-size: 15px; -unity-font-style: bold; padding: 8px 16px; border-radius: 8px; display: none;"/>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>
