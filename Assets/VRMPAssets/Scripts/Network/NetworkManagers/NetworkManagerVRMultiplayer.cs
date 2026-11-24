@@ -57,6 +57,14 @@ namespace XRMultiplayer
                         {
                             XRINetworkGameManager.Instance.QuickJoinLobby();
                         }
+                        if (GUILayout.Button("Host Local"))
+                        {
+                            XRINetworkGameManager.Instance.HostLocalConnection();
+                        }
+                        if (GUILayout.Button("Join Local"))
+                        {
+                            XRINetworkGameManager.Instance.JoinLocalConnection();
+                        }
                         break;
                     case XRINetworkGameManager.ConnectionState.Connecting:
                         GUILayout.Box("Connecting");

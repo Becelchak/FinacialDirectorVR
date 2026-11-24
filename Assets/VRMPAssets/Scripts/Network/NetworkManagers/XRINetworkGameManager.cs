@@ -227,28 +227,6 @@ namespace XRMultiplayer
                 return;
             }
 
-#if UNITY_EDITOR
-
-            bool skipCloudCheck = false;
-# if HAS_MPPM
-#if UNITY_6000_3_OR_NEWER
-            if (!Unity.Multiplayer.PlayMode.CurrentPlayer.IsMainEditor)
-#else
-            if (!CurrentPlayer.IsMainEditor)
-#endif
-            {
-                skipCloudCheck = true;
-            }
-# endif
-            // Check if the project is linked to Unity Cloud and that it's not a MPPM Clone.
-            if (!CloudProjectSettings.projectBound && !skipCloudCheck)
-            {
-                Utils.Log($"{k_DebugPrepend}Project has not been linked to Unity Cloud." +
-                               "\nThe VR Multiplayer Template utilizes Unity Gaming Services and must be linked to Unity Cloud." +
-                               "\nGo to <b>Settings -> Project Settings -> Services</b> and link your project.", 2);
-            }
-#endif
-
             // Initialize bindable variables.
             m_Connected.Value = false;
             // Update connection state.
@@ -268,6 +246,40 @@ namespace XRMultiplayer
             }
 
             m_ConnectionState.Value = ConnectionState.Authenticated;
+        }
+
+        void Start()
+        {
+            // The XR Interaction Simulator is an editor-only testing tool. In standalone builds
+            // it would inject simulated poses/input and conflict with the real HMD, so disable it.
+            if (!Application.isEditor)
+            {
+                var simulator = GameObject.Find("XR Interaction Simulator");
+                if (simulator != null)
+                    simulator.SetActive(false);
+            }
+#if UNITY_EDITOR
+            bool skipCloudCheck = false;
+# if HAS_MPPM
+#if UNITY_6000_3_OR_NEWER
+            if (!Unity.Multiplayer.PlayMode.CurrentPlayer.IsMainEditor)
+#else
+            if (!CurrentPlayer.IsMainEditor)
+#endif
+            {
+                skipCloudCheck = true;
+            }
+# endif
+            // Check if the project is linked to Unity Cloud and that it's not a MPPM Clone.
+            // LocalOnly sessions don't use Unity Gaming Services, so the check is irrelevant for them.
+            // Runs in Start so SessionManager.Awake has already finalized the session type.
+            if (!CloudProjectSettings.projectBound && !skipCloudCheck && CurrentSessionType == SessionType.DistributedAuthority)
+            {
+                Utils.Log($"{k_DebugPrepend}Project has not been linked to Unity Cloud." +
+                               "\nThe VR Multiplayer Template utilizes Unity Gaming Services and must be linked to Unity Cloud." +
+                               "\nGo to <b>Settings -> Project Settings -> Services</b> and link your project.", 2);
+            }
+#endif
         }
 
         [UnityEngine.RuntimeInitializeOnLoadMethod(UnityEngine.RuntimeInitializeLoadType.SubsystemRegistration)]

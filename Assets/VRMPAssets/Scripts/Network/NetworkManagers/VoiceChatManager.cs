@@ -74,6 +74,9 @@ namespace XRMultiplayer
             set => m_AudibleDistance = value;
         }
         [Header("Voice Chat Properties")]
+        [SerializeField, Tooltip("Uncheck to disable Vivox voice chat initialization entirely.")]
+        bool m_VoiceChatEnabled = true;
+
         [SerializeField, Tooltip("The maximum distance from the listener that a speaker can be heard.")]
         int m_AudibleDistance = 32;
 
@@ -197,6 +200,11 @@ namespace XRMultiplayer
                 m_ConnectionStatus.Value = "Initializing Voice Service";
                 m_IsInitialized = true;
                 EnableVoiceChat();
+                if (!m_VoiceChatEnabled)
+                {
+                    m_ConnectionStatus.Value = "Voice chat disabled";
+                    return;
+                }
                 if (!Permission.HasUserAuthorizedPermission(Permission.Microphone))
                 {
                     StartCoroutine(ShowPermissionsAfterDelay());
@@ -244,6 +252,11 @@ namespace XRMultiplayer
 
         async void EnableVoiceChat()
         {
+            if (!m_VoiceChatEnabled)
+            {
+                Utils.Log($"{k_DebugPrepend}Voice chat disabled via inspector toggle.");
+                return;
+            }
             try
             {
                 await VivoxService.Instance.InitializeAsync();
@@ -503,6 +516,8 @@ namespace XRMultiplayer
 
         public VivoxParticipant GetVivoxParticipantById(string participantPlayerId)
         {
+            if (VivoxService.Instance == null || !VivoxService.Instance.ActiveChannels.ContainsKey(m_CurrentLobbyId))
+                return null;
             foreach (var participant in VivoxService.Instance.ActiveChannels[m_CurrentLobbyId])
             {
                 if (participantPlayerId == participant.PlayerId)

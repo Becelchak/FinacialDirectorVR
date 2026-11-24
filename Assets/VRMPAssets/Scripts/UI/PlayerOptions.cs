@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEditor;
 using UnityEngine.Audio;
 using TMPro;
@@ -68,6 +68,16 @@ namespace XRMultiplayer
             // OnEnable refreshes the delegate to handle recompile-during-play; OnDestroy cleans up.
             XRINetworkGameManager.Connected.Subscribe(ConnectOnline);
 
+            if (m_ToggleMenuAction != null)
+            {
+                m_ToggleMenuAction.action.Enable();
+                m_ToggleMenuAction.action.performed += OnToggleMenuPerformed;
+            }
+            else
+            {
+                Utils.Log("No toggle menu action assigned to OptionsPanel", 1);
+            }
+
             // Ensure the menu starts hidden regardless of its state in the scene.
             gameObject.SetActive(false);
 
@@ -112,10 +122,6 @@ namespace XRMultiplayer
             }
             m_InputVolumeSlider.onValueChanged.AddListener(SetInputVolume);
             m_OutputVolumeSlider.onValueChanged.AddListener(SetOutputVolume);
-            if (m_ToggleMenuAction != null)
-                m_ToggleMenuAction.action.performed += OnToggleMenuPerformed;
-            else
-                Utils.Log("No toggle menu action assigned to OptionsPanel", 1);
 
             TogglePanel(0);
 
@@ -143,13 +149,16 @@ namespace XRMultiplayer
             }
             m_InputVolumeSlider.onValueChanged.RemoveListener(SetInputVolume);
             m_OutputVolumeSlider.onValueChanged.RemoveListener(SetOutputVolume);
-            if (m_ToggleMenuAction != null)
-                m_ToggleMenuAction.action.performed -= OnToggleMenuPerformed;
         }
 
         void OnDestroy()
         {
             XRINetworkGameManager.Connected.Unsubscribe(ConnectOnline);
+            if (m_ToggleMenuAction != null)
+            {
+                m_ToggleMenuAction.action.performed -= OnToggleMenuPerformed;
+                m_ToggleMenuAction.action.Disable();
+            }
         }
 
         private void Update()

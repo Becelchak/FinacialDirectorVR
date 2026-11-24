@@ -10,7 +10,8 @@ namespace XRMultiplayer
         {
             foreach (var l in m_PlayerListUIs)
             {
-                l.InitializeCallbacks();
+                if (l != null)
+                    l.InitializeCallbacks();
             }
         }
     }
