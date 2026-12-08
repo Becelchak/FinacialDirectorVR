@@ -33,6 +33,61 @@ public static class TurnHudBuilder
             Undo.AddComponent<NetworkObject>(tmGO);
         if (tmGO.GetComponent<TurnManager>() == null)
             Undo.AddComponent<TurnManager>(tmGO);
+        EnsureSessionOwnerOwnership(tmGO);
+
+        // GameActionManager — host-side dispatcher for player actions (RequestActionRpc pattern).
+        var gamGO = GameObject.Find("GameActionManager");
+        if (gamGO == null)
+        {
+            gamGO = new GameObject("GameActionManager");
+            Undo.RegisterCreatedObjectUndo(gamGO, "Create GameActionManager");
+        }
+        if (gamGO.GetComponent<NetworkObject>() == null)
+            Undo.AddComponent<NetworkObject>(gamGO);
+        if (gamGO.GetComponent<GameActionManager>() == null)
+            Undo.AddComponent<GameActionManager>(gamGO);
+        EnsureSessionOwnerOwnership(gamGO);
+
+        // Bank + Market — host-owned economy singletons.
+        EnsureNetworkSingleton("BankManager", typeof(BankManager));
+        EnsureNetworkSingleton("MarketManager", typeof(MarketManager));
+
+        // EnterpriseDisplayManager — spawns per-player enterprise displays.
+        var edmGO = GameObject.Find("EnterpriseDisplayManager");
+        if (edmGO == null)
+        {
+            edmGO = new GameObject("EnterpriseDisplayManager");
+            Undo.RegisterCreatedObjectUndo(edmGO, "Create EnterpriseDisplayManager");
+        }
+        if (edmGO.GetComponent<NetworkObject>() == null)
+            Undo.AddComponent<NetworkObject>(edmGO);
+        var edm = edmGO.GetComponent<EnterpriseDisplayManager>();
+        if (edm == null)
+            edm = Undo.AddComponent<EnterpriseDisplayManager>(edmGO);
+        EnsureSessionOwnerOwnership(edmGO);
+
+        // Wire the display prefab + register it in the NetworkManager prefab list.
+        var displayPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+            "Assets/Resources/Prefabs/UI/EnterpriseDisplay.prefab");
+        if (displayPrefab != null)
+        {
+            EnsureDisplayPrefabComponents(displayPrefab);
+
+            var edmSo = new SerializedObject(edm);
+            var prefabProp = edmSo.FindProperty("m_DisplayPrefab");
+            if (prefabProp != null && prefabProp.objectReferenceValue != displayPrefab)
+            {
+                prefabProp.objectReferenceValue = displayPrefab;
+                edmSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(edm);
+            }
+            EnsurePrefabRegistered(displayPrefab);
+        }
+        else
+        {
+            Debug.LogWarning("[TurnHudBuilder] EnterpriseDisplay.prefab not found at " +
+                             "Assets/Resources/Prefabs/UI/ — display spawning will be disabled.");
+        }
 
         // Personal HUD — world-space canvas following the camera.
         var hudGO = EnsureHudObject("TurnHud", followCamera: true, handleInput: true, showOnlyOnTurn: true);
@@ -47,11 +102,312 @@ public static class TurnHudBuilder
         if (tableHudGO.GetComponent<TableHudBillboard>() == null)
             Undo.AddComponent<TableHudBillboard>(tableHudGO);
 
+        // Personal resources panel — prefab instance, camera-follow via CameraFollowHud.
+        EnsurePlayerResourcesPanel();
+
+        // PlayerState on the player prefab — serialized tuning values in inspector.
+        EnsurePlayerStateOnPlayerPrefab();
+
         WireEndTurnAction(hudGO);
 
         EditorSceneManager.MarkSceneDirty(scene);
         AssetDatabase.SaveAssets();
         Debug.Log("[TurnHudBuilder] uGUI turn HUD setup complete. Save the scene to keep changes.");
+    }
+
+    /// <summary>
+    /// Adds the view scripts to the EnterpriseDisplay prefab asset if missing:
+    /// EnterpriseDisplay on the root, EnterprisePanelView under PanelRoot,
+    /// EnterpriseModelView under ModelRoot.
+    /// </summary>
+    static void EnsureDisplayPrefabComponents(GameObject prefab)
+    {
+        const string path = "Assets/Resources/Prefabs/UI/EnterpriseDisplay.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            bool dirty = false;
+
+            if (root.GetComponent<EnterpriseDisplay>() == null)
+            {
+                Undo.AddComponent<EnterpriseDisplay>(root);
+                dirty = true;
+            }
+
+            var panelRoot = FindDeepChild(root.transform, "PanelRoot");
+            if (panelRoot != null && panelRoot.GetComponentInChildren<EnterprisePanelView>(true) == null)
+            {
+                var panel = FindDeepChild(panelRoot, "Panel") ?? panelRoot;
+                Undo.AddComponent<EnterprisePanelView>(panel.gameObject);
+                dirty = true;
+            }
+
+            var modelRoot = FindDeepChild(root.transform, "ModelRoot");
+            EnterpriseModelView modelView = null;
+            if (modelRoot != null)
+            {
+                modelView = modelRoot.GetComponentInChildren<EnterpriseModelView>(true);
+                if (modelView == null)
+                {
+                    modelView = Undo.AddComponent<EnterpriseModelView>(modelRoot.gameObject);
+                    dirty = true;
+                }
+
+                // Wire the placeholder facility prefab.
+                var facility = AssetDatabase.LoadAssetAtPath<GameObject>(
+                    "Assets/Resources/Objects/Facilities/Facility test.prefab");
+                if (facility != null)
+                {
+                    var mvSo = new SerializedObject(modelView);
+                    var mp = mvSo.FindProperty("m_ModelPrefab");
+                    if (mp != null && mp.objectReferenceValue != facility)
+                    {
+                        mp.objectReferenceValue = facility;
+                        mvSo.ApplyModifiedPropertiesWithoutUndo();
+                        dirty = true;
+                    }
+                }
+            }
+
+            // ProduceButton — clone of UpgradeButton, mirrored to the other side.
+            var panelT = FindDeepChild(root.transform, "Panel");
+            if (panelT != null && FindDeepChild(panelT, "ProduceButton") == null)
+            {
+                var upgradeBtn = FindDeepChild(panelT, "UpgradeButton");
+                if (upgradeBtn != null)
+                {
+                    var produceGO = Object.Instantiate(upgradeBtn.gameObject, panelT);
+                    produceGO.name = "ProduceButton";
+                    var prt = produceGO.GetComponent<RectTransform>();
+                    var urt = upgradeBtn.GetComponent<RectTransform>();
+                    if (prt != null && urt != null)
+                        prt.anchoredPosition = new Vector2(-urt.anchoredPosition.x, urt.anchoredPosition.y);
+                    var label = produceGO.GetComponentInChildren<TMPro.TMP_Text>(true);
+                    if (label != null)
+                        label.text = "Произвести";
+                    dirty = true;
+                }
+            }
+
+            if (dirty)
+            {
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+                Debug.Log("[TurnHudBuilder] EnterpriseDisplay.prefab: view scripts added.");
+            }
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+    }
+
+    /// <summary>
+    /// Places a PlayerResources.prefab instance in the scene and ensures the
+    /// prefab carries a CameraFollowHud (personal HUD, no networking).
+    /// </summary>
+    static void EnsurePlayerResourcesPanel()
+    {
+        const string prefabPath = "Assets/Resources/Prefabs/UI/PlayerResources.prefab";
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+        if (prefab == null)
+        {
+            Debug.LogWarning("[TurnHudBuilder] PlayerResources.prefab not found at " + prefabPath +
+                             " — resources panel will be missing.");
+            return;
+        }
+
+        // Inject CameraFollowHud into the prefab asset (right side of view).
+        var contents = PrefabUtility.LoadPrefabContents(prefabPath);
+        try
+        {
+            var follower = contents.GetComponent<CameraFollowHud>();
+            if (follower == null)
+            {
+                follower = contents.AddComponent<CameraFollowHud>();
+                var so = new SerializedObject(follower);
+                var off = so.FindProperty("m_LocalOffset");
+                if (off != null)
+                {
+                    off.vector3Value = new Vector3(0.6f, 0.02f, 1.0f);
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                }
+            }
+            PrefabUtility.SaveAsPrefabAsset(contents, prefabPath);
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(contents);
+        }
+
+        if (GameObject.Find("PlayerResources") != null)
+            return;
+
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+        Undo.RegisterCreatedObjectUndo(go, "Create PlayerResources");
+        go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+    }
+
+    /// <summary>
+    /// Adds <see cref="PlayerState"/> to the networked player prefab so its
+    /// serialized tuning values (starting conditions, production costs, upgrade
+    /// price) are editable in the prefab inspector instead of code defaults.
+    /// Values are only written when the component is first added — later
+    /// designer tweaks in the inspector are preserved.
+    /// </summary>
+    static void EnsurePlayerStateOnPlayerPrefab()
+    {
+        const string prefabPath = "Assets/VRMPAssets/Prefabs/PlayerPrefabs/XRI_Network_Player_Avatar.prefab";
+        var root = PrefabUtility.LoadPrefabContents(prefabPath);
+        try
+        {
+            if (root.GetComponent<PlayerState>() != null)
+                return;
+
+            var ps = root.AddComponent<PlayerState>();
+            var so = new SerializedObject(ps);
+            void SetInt(string prop, int value)
+            {
+                var p = so.FindProperty(prop);
+                if (p != null) p.intValue = value;
+            }
+            // Mirrors the current code defaults in PlayerState.
+            SetInt("m_StartingMoneyMin", 400);
+            SetInt("m_StartingMoneyMax", 800);
+            SetInt("m_ResourceCostMin", 50);
+            SetInt("m_ResourceCostMax", 150);
+            SetInt("m_OutputMin", 750);
+            SetInt("m_OutputMax", 1000);
+            SetInt("m_StartingResourceAmount", 50);
+            SetInt("m_UpgradeCostPerLevel", 300);
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+            Debug.Log("[TurnHudBuilder] PlayerState added to XRI_Network_Player_Avatar.prefab " +
+                      "with default tuning values — edit them in the prefab inspector.");
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+    }
+
+    static Transform FindDeepChild(Transform root, string name)
+    {
+        if (string.Equals(root.name.Trim(), name.Trim(), System.StringComparison.Ordinal))
+            return root;
+        for (int i = 0; i < root.childCount; i++)
+        {
+            var found = FindDeepChild(root.GetChild(i), name);
+            if (found != null)
+                return found;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Registers a spawnable prefab with the scene NetworkManager via a dedicated
+    /// NetworkPrefabsList asset (NGO 2.x format).
+    /// </summary>
+    static void EnsurePrefabRegistered(GameObject prefab)
+    {
+        var nm = Object.FindAnyObjectByType<NetworkManager>();
+        if (nm == null || nm.NetworkConfig == null)
+        {
+            Debug.LogWarning("[TurnHudBuilder] NetworkManager not found — prefab not registered.");
+            return;
+        }
+
+        const string folderPath = "Assets/VRMPAssets/Prefabs/NetworkedPrefabs/Gameplay";
+        const string listPath = folderPath + "/_GameplayNetworkPrefabsList.asset";
+        var list = AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>(listPath);
+        if (list == null)
+        {
+            if (!AssetDatabase.IsValidFolder(folderPath))
+            {
+                const string parentPath = "Assets/VRMPAssets/Prefabs/NetworkedPrefabs";
+                if (!AssetDatabase.IsValidFolder(parentPath))
+                    AssetDatabase.CreateFolder("Assets/VRMPAssets/Prefabs", "NetworkedPrefabs");
+                AssetDatabase.CreateFolder(parentPath, "Gameplay");
+            }
+            list = ScriptableObject.CreateInstance<NetworkPrefabsList>();
+            AssetDatabase.CreateAsset(list, listPath);
+        }
+
+        bool hasPrefab = false;
+        foreach (var p in list.PrefabList)
+            if (p != null && p.Prefab == prefab) { hasPrefab = true; break; }
+        if (!hasPrefab)
+        {
+            list.Add(new NetworkPrefab { Prefab = prefab });
+            EditorUtility.SetDirty(list);
+        }
+
+        // Link the list asset into NetworkManager's config. The serialized field
+        // is m_NetworkConfig (NetworkConfig: is a legacy/read-only mirror).
+        var so = new SerializedObject(nm);
+        var listsProp = so.FindProperty("m_NetworkConfig.Prefabs.NetworkPrefabsLists") ??
+                        so.FindProperty("NetworkConfig.Prefabs.NetworkPrefabsLists");
+        if (listsProp == null)
+        {
+            Debug.LogWarning("[TurnHudBuilder] NetworkConfig.Prefabs.NetworkPrefabsLists not found — " +
+                             "add _GameplayNetworkPrefabsList manually in the NetworkManager inspector.");
+            return;
+        }
+
+        bool linked = false;
+        for (int i = 0; i < listsProp.arraySize; i++)
+            if (listsProp.GetArrayElementAtIndex(i).objectReferenceValue == list)
+            { linked = true; break; }
+
+        if (!linked)
+        {
+            int idx = listsProp.arraySize;
+            listsProp.InsertArrayElementAtIndex(idx);
+            listsProp.GetArrayElementAtIndex(idx).objectReferenceValue = list;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(nm);
+        }
+    }
+
+    static void EnsureNetworkSingleton(string name, System.Type behaviourType)
+    {
+        var go = GameObject.Find(name);
+        if (go == null)
+        {
+            go = new GameObject(name);
+            Undo.RegisterCreatedObjectUndo(go, "Create " + name);
+        }
+        if (go.GetComponent<NetworkObject>() == null)
+            Undo.AddComponent<NetworkObject>(go);
+        if (go.GetComponent(behaviourType) == null)
+            Undo.AddComponent(go, behaviourType);
+        EnsureSessionOwnerOwnership(go);
+    }
+
+    /// <summary>
+    /// In Distributed Authority topology NGO distributes ownership of scene
+    /// NetworkObjects across clients by default (OwnershipStatus.Distributable).
+    /// Game singletons must stay owned by the session owner (host) so that
+    /// [Rpc(SendTo.Owner)] requests and owner-write NetworkVariables work.
+    /// </summary>
+    static void EnsureSessionOwnerOwnership(GameObject go)
+    {
+        var ngo = go.GetComponent<NetworkObject>();
+        if (ngo == null)
+            return;
+
+        var so = new SerializedObject(ngo);
+        var prop = so.FindProperty("Ownership");
+        if (prop == null)
+            return;
+
+        int sessionOwner = (int)NetworkObject.OwnershipStatus.SessionOwner;
+        if (prop.intValue != sessionOwner)
+        {
+            prop.intValue = sessionOwner;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(ngo);
+        }
     }
 
     static GameObject EnsureHudObject(string name, bool followCamera, bool handleInput, bool showOnlyOnTurn)
@@ -106,6 +462,18 @@ public static class TurnHudBuilder
         ctrl.turnLabel = FindTMP(panel, "TurnLabel");
         ctrl.hintRoot = FindGO(panel, "HintRoot");
         ctrl.endTurnButton = FindButton(panel, "EndTurnButton");
+
+        // Camera-follow placement (notification-style, no reparenting).
+        var follower = go.GetComponent<CameraFollowHud>();
+        if (followCamera)
+        {
+            if (follower == null)
+                follower = Undo.AddComponent<CameraFollowHud>(go);
+        }
+        else if (follower != null)
+        {
+            Undo.DestroyObjectImmediate(follower);
+        }
 
         return go;
     }

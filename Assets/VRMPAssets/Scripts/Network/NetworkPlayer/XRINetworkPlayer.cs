@@ -171,6 +171,10 @@ namespace XRMultiplayer
         {
             m_VoiceChat = FindAnyObjectByType<VoiceChatManager>();
             m_VoicePositionCheckTimer = m_VoicePositionUpdateTime;
+
+            // Attach per-player economic state before NGO spawns the object.
+            if (GetComponent<PlayerState>() == null)
+                gameObject.AddComponent<PlayerState>();
         }
 
         ///<inheritdoc/>

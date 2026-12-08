@@ -1,4 +1,4 @@
-<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+﻿<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
     <ui:VisualElement name="hud-root" style="flex-direction: row; justify-content: center; align-items: flex-start; padding-top: 16px;">
         <ui:VisualElement style="flex-direction: row; align-items: center; padding: 10px 18px; background-color: rgba(20, 20, 25, 0.85); border-radius: 10px;">
             <ui:Label name="turn-label" text="Ход: —" style="color: rgb(240, 240, 245); font-size: 18px; -unity-font-style: bold; margin-right: 16px;"/>

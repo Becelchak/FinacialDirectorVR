@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using Unity.Netcode;
 using System;
 using System.Collections.Generic;
@@ -49,8 +49,9 @@ namespace XRMultiplayer
             Instance = this;
         }
 
-        void OnDestroy()
+        public override void OnDestroy()
         {
+            base.OnDestroy();
             if (Instance == this)
                 Instance = null;
         }
@@ -86,6 +87,9 @@ namespace XRMultiplayer
         /// <summary>Ends the local player's turn. No-op if it isn't their turn.</summary>
         public void EndTurn()
         {
+            Debug.Log($"[TurnManager] EndTurn called: IsLocalTurn={IsLocalTurn}, " +
+                      $"LocalId={XRINetworkGameManager.LocalId}, CurrentTurn={CurrentTurnClientId}, " +
+                      $"TurnIndex={m_TurnIndex.Value}, IsServer={IsServer}, IsOwner={IsOwner}, IsSpawned={IsSpawned}");
             if (!IsLocalTurn) return;
             RequestNextTurnRpc(m_TurnIndex.Value);
         }
@@ -98,11 +102,14 @@ namespace XRMultiplayer
         [Rpc(SendTo.Owner)]
         void RequestNextTurnRpc(int turnIndex)
         {
+            Debug.Log($"[TurnManager] RequestNextTurnRpc: turnIndex={turnIndex}, current={m_TurnIndex.Value}, " +
+                      $"IsServer={IsServer}, IsOwner={IsOwner}, IsSpawned={IsSpawned}, sender={NetworkManager.Singleton?.LocalClientId}");
             if (!IsServer) return;
             if (turnIndex != m_TurnIndex.Value) return;
             var ids = GetOrderedClientIds();
             if (ids.Count == 0) return;
             m_TurnIndex.Value = (m_TurnIndex.Value + 1) % ids.Count;
+            Debug.Log($"[TurnManager] Turn advanced to index {m_TurnIndex.Value} (client {CurrentTurnClientId})");
         }
 
         /// <summary>Forces the turn index (debug / host only).</summary>

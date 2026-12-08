@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using TMPro;
@@ -7,8 +7,8 @@ namespace XRMultiplayer
 {
     /// <summary>
     /// Binds a uGUI turn HUD (canvas with TMP label, hint and End Turn button)
-    /// to <see cref="TurnManager"/>. When <see cref="followCamera"/> is set,
-    /// the HUD is re-parented under the main camera at <see cref="localOffset"/>.
+    /// to <see cref="TurnManager"/>. Camera placement is handled by
+    /// <see cref="CameraFollowHud"/> (notification-style follow, no reparenting).
     /// </summary>
     public class TurnHudUGUI : MonoBehaviour
     {
@@ -22,11 +22,9 @@ namespace XRMultiplayer
         public InputActionReference endTurnAction;
 
         [Header("Personal HUD")]
-        [Tooltip("If true, this HUD follows the local player's camera.")]
+        [Tooltip("If true, a CameraFollowHud component keeps this HUD in front of the local camera. " +
+                 "Placement itself is handled by CameraFollowHud (no reparenting).")]
         public bool followCamera = true;
-
-        [Tooltip("Local offset from the camera when followCamera is enabled. Default: to the left of the view.")]
-        public Vector3 localOffset = new Vector3(-0.55f, -0.12f, 0.75f);
 
         [Tooltip("If true, the whole HUD is only visible during the local player's turn.")]
         public bool showOnlyOnLocalTurn = true;
@@ -39,12 +37,6 @@ namespace XRMultiplayer
 
         void Awake()
         {
-            if (followCamera && Camera.main != null)
-            {
-                transform.SetParent(Camera.main.transform, false);
-                transform.localPosition = localOffset;
-                transform.localRotation = Quaternion.identity;
-            }
             var panel = transform.Find("HudPanel");
             m_Panel = panel != null ? panel.gameObject : gameObject;
         }
@@ -118,6 +110,13 @@ namespace XRMultiplayer
         void EndTurn()
         {
             Debug.Log($"[TurnHudUGUI] End Turn requested (localTurn={TurnManager.Instance?.IsLocalTurn})");
+
+            // Auto-production: if enabled and unused this turn, produce now
+            // before the turn is passed on.
+            var localPlayer = XRINetworkPlayer.LocalPlayer;
+            var playerState = localPlayer != null ? localPlayer.GetComponent<PlayerState>() : null;
+            playerState?.OnEndTurnRequested();
+
             TurnManager.Instance?.EndTurn();
         }
 
