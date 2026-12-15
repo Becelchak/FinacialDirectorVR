@@ -89,6 +89,24 @@ public static class TurnHudBuilder
                              "Assets/Resources/Prefabs/UI/ — display spawning will be disabled.");
         }
 
+        // Exchange display — second per-player panel (trade window, left side).
+        var exchangePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+            "Assets/Resources/Prefabs/UI/ExchangeDisplay.prefab");
+        if (exchangePrefab != null)
+        {
+            EnsureExchangeDisplayPrefab(exchangePrefab);
+
+            var edmSo2 = new SerializedObject(edm);
+            var exProp = edmSo2.FindProperty("m_ExchangeDisplayPrefab");
+            if (exProp != null && exProp.objectReferenceValue != exchangePrefab)
+            {
+                exProp.objectReferenceValue = exchangePrefab;
+                edmSo2.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(edm);
+            }
+            EnsurePrefabRegistered(exchangePrefab);
+        }
+
         // Personal HUD — world-space canvas following the camera.
         var hudGO = EnsureHudObject("TurnHud", followCamera: true, handleInput: true, showOnlyOnTurn: true);
         hudGO.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
@@ -107,6 +125,9 @@ public static class TurnHudBuilder
 
         // PlayerState on the player prefab — serialized tuning values in inspector.
         EnsurePlayerStateOnPlayerPrefab();
+
+        // Exchange price board at the table center (BurseTableHud).
+        EnsureMarketBoard();
 
         WireEndTurnAction(hudGO);
 
@@ -169,6 +190,17 @@ public static class TurnHudBuilder
                 }
             }
 
+            // Exchange panel — designer adds an "ExchangePanelRoot" child with
+            // the trade UI; the view script binds rows by element name.
+            var exchangeRoot = FindDeepChild(root.transform, "ExchangePanelRoot");
+            if (exchangeRoot != null &&
+                exchangeRoot.GetComponentInChildren<ExchangePanelView>(true) == null)
+            {
+                var target = FindDeepChild(exchangeRoot, "Panel") ?? exchangeRoot;
+                Undo.AddComponent<ExchangePanelView>(target.gameObject);
+                dirty = true;
+            }
+
             // ProduceButton — clone of UpgradeButton, mirrored to the other side.
             var panelT = FindDeepChild(root.transform, "Panel");
             if (panelT != null && FindDeepChild(panelT, "ProduceButton") == null)
@@ -193,6 +225,71 @@ public static class TurnHudBuilder
             {
                 PrefabUtility.SaveAsPrefabAsset(root, path);
                 Debug.Log("[TurnHudBuilder] EnterpriseDisplay.prefab: view scripts added.");
+            }
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+    }
+
+    /// <summary>
+    /// Prepares ExchangeDisplay.prefab for spawning: EnterpriseDisplay on the
+    /// root (placement/binding/turn gating), left-side panel offset, no model
+    /// prefab (the exchange window has no 3D model), ExchangePanelView ensured.
+    /// </summary>
+    static void EnsureExchangeDisplayPrefab(GameObject prefab)
+    {
+        const string path = "Assets/Resources/Prefabs/UI/ExchangeDisplay.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            bool dirty = false;
+
+            var display = root.GetComponent<EnterpriseDisplay>();
+            if (display == null)
+            {
+                display = root.AddComponent<EnterpriseDisplay>();
+                dirty = true;
+            }
+
+            // Left-side seat-local offset — mirror of the enterprise panel.
+            var dSo = new SerializedObject(display);
+            var off = dSo.FindProperty("m_PanelOffset");
+            if (off != null && off.vector3Value != new Vector3(-1.1f, 1.0f, 0.2f))
+            {
+                off.vector3Value = new Vector3(-1.1f, 1.0f, 0.2f);
+                dSo.ApplyModifiedPropertiesWithoutUndo();
+                dirty = true;
+            }
+
+            // Exchange window has no 3D model — prevent duplicate facility spawn.
+            var modelView = root.GetComponentInChildren<EnterpriseModelView>(true);
+            if (modelView != null)
+            {
+                var mvSo = new SerializedObject(modelView);
+                var mp = mvSo.FindProperty("m_ModelPrefab");
+                if (mp != null && mp.objectReferenceValue != null)
+                {
+                    mp.objectReferenceValue = null;
+                    mvSo.ApplyModifiedPropertiesWithoutUndo();
+                    dirty = true;
+                }
+            }
+
+            var panelRoot = FindDeepChild(root.transform, "PanelRoot");
+            if (panelRoot != null &&
+                panelRoot.GetComponentInChildren<ExchangePanelView>(true) == null)
+            {
+                var panel = FindDeepChild(panelRoot, "Panel") ?? panelRoot;
+                Undo.AddComponent<ExchangePanelView>(panel.gameObject);
+                dirty = true;
+            }
+
+            if (dirty)
+            {
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+                Debug.Log("[TurnHudBuilder] ExchangeDisplay.prefab prepared for spawning.");
             }
         }
         finally
@@ -245,6 +342,23 @@ public static class TurnHudBuilder
         var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
         Undo.RegisterCreatedObjectUndo(go, "Create PlayerResources");
         go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+    }
+
+    /// <summary>
+    /// Adds <see cref="MarketBoardView"/> to the shared exchange board object
+    /// ("BurseTableHud") if present in the scene.
+    /// </summary>
+    static void EnsureMarketBoard()
+    {
+        var board = GameObject.Find("BurseTableHud");
+        if (board == null)
+        {
+            Debug.LogWarning("[TurnHudBuilder] BurseTableHud not found in scene — " +
+                             "exchange price board will be missing.");
+            return;
+        }
+        if (board.GetComponent<MarketBoardView>() == null)
+            Undo.AddComponent<MarketBoardView>(board);
     }
 
     /// <summary>

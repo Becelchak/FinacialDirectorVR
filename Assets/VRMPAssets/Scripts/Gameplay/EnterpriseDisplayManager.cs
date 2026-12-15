@@ -15,10 +15,13 @@ namespace XRMultiplayer
     {
         public static EnterpriseDisplayManager Instance { get; private set; }
 
-        [Header("Prefab")]
+        [Header("Prefabs")]
         [SerializeField] GameObject m_DisplayPrefab;
+        [Tooltip("Optional second per-player display (e.g. ExchangeDisplay) spawned at the same seat.")]
+        [SerializeField] GameObject m_ExchangeDisplayPrefab;
 
         readonly Dictionary<ulong, NetworkObject> m_Displays = new Dictionary<ulong, NetworkObject>();
+        readonly Dictionary<ulong, NetworkObject> m_ExchangeDisplays = new Dictionary<ulong, NetworkObject>();
         XRINetworkGameManager m_GameManager;
 
         void Awake()
@@ -47,7 +50,10 @@ namespace XRMultiplayer
                 if (NetworkManager.Singleton != null)
                 {
                     foreach (var clientId in NetworkManager.Singleton.ConnectedClients.Keys)
+                    {
                         TrySpawnDisplay(clientId);
+                        TrySpawnExchangeDisplay(clientId);
+                    }
                 }
             }
         }
@@ -62,9 +68,15 @@ namespace XRMultiplayer
         void OnPlayerStateChanged(ulong playerId, bool joined)
         {
             if (joined)
+            {
                 TrySpawnDisplay(playerId);
+                TrySpawnExchangeDisplay(playerId);
+            }
             else
+            {
                 RemoveDisplay(playerId);
+                RemoveExchangeDisplay(playerId);
+            }
         }
 
         /// <summary>Spawn the enterprise display for a player. Session-owner only.</summary>
@@ -100,6 +112,38 @@ namespace XRMultiplayer
             if (!m_Displays.TryGetValue(clientId, out var netObj))
                 return;
             m_Displays.Remove(clientId);
+            if (netObj != null && netObj.IsSpawned)
+                netObj.Despawn();
+        }
+
+        /// <summary>Spawn the exchange display for a player. Session-owner only.</summary>
+        void TrySpawnExchangeDisplay(ulong clientId)
+        {
+            if (!IsSpawned || !IsOwner || m_ExchangeDisplayPrefab == null)
+                return;
+            if (m_ExchangeDisplays.ContainsKey(clientId))
+                return;
+
+            var go = Instantiate(m_ExchangeDisplayPrefab);
+            var netObj = go.GetComponent<NetworkObject>();
+            if (netObj == null)
+            {
+                Debug.LogError("[EnterpriseDisplayManager] Exchange prefab has no NetworkObject — destroyed.");
+                Destroy(go);
+                return;
+            }
+
+            netObj.SpawnWithOwnership(clientId);
+            m_ExchangeDisplays[clientId] = netObj;
+            go.transform.position = Vector3.zero;
+            Debug.Log($"[EnterpriseDisplayManager] Spawned exchange display for client {clientId}");
+        }
+
+        void RemoveExchangeDisplay(ulong clientId)
+        {
+            if (!m_ExchangeDisplays.TryGetValue(clientId, out var netObj))
+                return;
+            m_ExchangeDisplays.Remove(clientId);
             if (netObj != null && netObj.IsSpawned)
                 netObj.Despawn();
         }

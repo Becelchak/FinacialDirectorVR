@@ -30,12 +30,18 @@ namespace XRMultiplayer
         [Header("Resources (serialized bindings; auto-found when empty)")]
         [SerializeField] List<ResourceLabelBinding> m_ResourceLabels = new List<ResourceLabelBinding>();
 
-        PlayerState m_State;
-        bool m_WarnedMissing;
+        private PlayerState m_State;
+        private bool m_WarnedMissing;
+        private CanvasGroup m_CanvasGroup;
 
         // Dirty-check cache.
         int m_LastMoney = int.MinValue;
         readonly List<int> m_LastResources = new List<int>(PlayerState.ResourceCount);
+
+        private void Awake()
+        {
+            m_CanvasGroup = GetComponent<CanvasGroup>();
+        }
 
         void Update()
         {
@@ -92,8 +98,18 @@ namespace XRMultiplayer
                 m_LastResources.Add(state.GetResourceAmount((PlayerState.ResourceType)i));
 
             WarnMissing();
+            CheckVisibility();
         }
 
+
+        void CheckVisibility()
+        {
+            if (m_CanvasGroup.alpha != 1f)
+            {
+                m_CanvasGroup.alpha = 1f;
+                m_CanvasGroup.interactable = true;
+            }
+        }
         void EnsureReferences()
         {
             m_MoneyLabel ??= FindTMP("MoneyLabel");

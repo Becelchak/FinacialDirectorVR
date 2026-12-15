@@ -30,6 +30,22 @@ namespace XRMultiplayer
         [Tooltip("Height used to aim the panel at the player's eyes.")]
         [SerializeField] float m_PanelLookHeight = 1.55f;
 
+        [Header("Manual panel transform (optional override)")]
+        [Tooltip("When enabled, PanelRoot uses the serialized seat-local " +
+                 "position/euler below instead of the computed look-at placement.")]
+        [SerializeField] bool m_UseManualPanelTransform = false;
+
+        [Tooltip("Panel position relative to the seat (seat-local: +Z toward the table, +X right).")]
+        [SerializeField] Vector3 m_PanelLocalPosition = new Vector3(0f, 1f, 0f);
+
+        [Tooltip("Panel euler angles relative to the seat rotation.")]
+        [SerializeField] Vector3 m_PanelLocalEuler = Vector3.zero;
+
+        [Header("Exchange panel (left of the player)")]
+        [Tooltip("Exchange panel offset from the seat, seat-local space " +
+                 "(mirror of the enterprise panel on the other side).")]
+        [SerializeField] Vector3 m_ExchangeOffset = new Vector3(-1.1f, 1.0f, 0.2f);
+
         [Header("Visibility")]
         [Tooltip("Highlight/tint the panel while it is the owner's turn (visible to everyone).")]
         [SerializeField] bool m_HighlightOnTurn = true;
@@ -43,8 +59,10 @@ namespace XRMultiplayer
         [Header("References (auto-found when empty)")]
         [SerializeField] EnterprisePanelView m_PanelView;
         [SerializeField] EnterpriseModelView m_ModelView;
+        [SerializeField] ExchangePanelView m_ExchangePanelView;
         [SerializeField] Transform m_ModelRoot;
         [SerializeField] Transform m_PanelRoot;
+        [SerializeField] Transform m_ExchangePanelRoot;
 
         PlayerState m_State;
         TurnManager m_TurnManager;
@@ -92,11 +110,19 @@ namespace XRMultiplayer
                 m_ModelRoot = transform.Find("ModelRoot");
             if (m_PanelRoot == null)
                 m_PanelRoot = transform.Find("PanelRoot");
+            if (m_ExchangePanelRoot == null)
+                m_ExchangePanelRoot = transform.Find("ExchangePanelRoot");
 
             if (m_PanelView == null && m_PanelRoot != null)
                 m_PanelView = m_PanelRoot.GetComponentInChildren<EnterprisePanelView>(true);
             if (m_ModelView == null && m_ModelRoot != null)
                 m_ModelView = m_ModelRoot.GetComponentInChildren<EnterpriseModelView>(true);
+            if (m_ExchangePanelView == null && m_ExchangePanelRoot != null)
+                m_ExchangePanelView = m_ExchangePanelRoot.GetComponentInChildren<ExchangePanelView>(true);
+            // Standalone exchange display: the view lives directly under
+            // PanelRoot, not under a dedicated ExchangePanelRoot.
+            if (m_ExchangePanelView == null)
+                m_ExchangePanelView = GetComponentInChildren<ExchangePanelView>(true);
 
             // Panel background image for turn tinting.
             if (m_PanelRoot != null)
@@ -148,6 +174,8 @@ namespace XRMultiplayer
                 m_ModelView.Bind(m_State);
             if (m_PanelView != null)
                 m_PanelView.Bind(this);
+            if (m_ExchangePanelView != null)
+                m_ExchangePanelView.Bind(this);
 
             if (m_TurnManager == null)
             {
@@ -173,14 +201,22 @@ namespace XRMultiplayer
             Quaternion panelRot = seat.rotation;
             if (m_PanelRoot != null)
             {
-                panelPos = seat.position + seat.rotation * m_PanelOffset;
-                Vector3 lookTarget = seat.position + Vector3.up * m_PanelLookHeight;
-                // uGUI canvas front face is local -Z (same convention as the
-                // camera-attached HUD) — +Z must point AWAY from the viewer.
-                Vector3 dir = panelPos - lookTarget;
-                panelRot = dir.sqrMagnitude > 0.01f
-                    ? Quaternion.LookRotation(dir.normalized, Vector3.up)
-                    : seat.rotation;
+                if (m_UseManualPanelTransform)
+                {
+                    panelPos = seat.position + seat.rotation * m_PanelLocalPosition;
+                    panelRot = seat.rotation * Quaternion.Euler(m_PanelLocalEuler);
+                }
+                else
+                {
+                    panelPos = seat.position + seat.rotation * m_PanelOffset;
+                    Vector3 lookTarget = seat.position + Vector3.up * m_PanelLookHeight;
+                    // uGUI canvas front face is local -Z (same convention as the
+                    // camera-attached HUD) — +Z must point AWAY from the viewer.
+                    Vector3 dir = panelPos - lookTarget;
+                    panelRot = dir.sqrMagnitude > 0.01f
+                        ? Quaternion.LookRotation(dir.normalized, Vector3.up)
+                        : seat.rotation;
+                }
                 m_PanelRoot.SetPositionAndRotation(panelPos, panelRot);
             }
 
@@ -191,6 +227,18 @@ namespace XRMultiplayer
                 Vector3 modelPos = panelPos + panelRot * m_ModelOffsetFromPanel;
                 Quaternion modelRot = panelRot * Quaternion.Euler(0f, m_ModelYawOffset, 0f);
                 m_ModelRoot.SetPositionAndRotation(modelPos, modelRot);
+            }
+
+            // Exchange panel — same seat-local frame, mirrored offset on the
+            // player's left, facing the owner like the enterprise panel.
+            if (m_ExchangePanelRoot != null)
+            {
+                Vector3 exPos = seat.position + seat.rotation * m_ExchangeOffset;
+                Vector3 exDir = exPos - (seat.position + Vector3.up * m_PanelLookHeight);
+                Quaternion exRot = exDir.sqrMagnitude > 0.01f
+                    ? Quaternion.LookRotation(exDir.normalized, Vector3.up)
+                    : seat.rotation;
+                m_ExchangePanelRoot.SetPositionAndRotation(exPos, exRot);
             }
 
             Debug.Log($"[EnterpriseDisplay] seat={m_SeatIndex} " +
@@ -208,6 +256,16 @@ namespace XRMultiplayer
 
             if (m_PanelView != null)
                 m_PanelView.SetInteractable(IsOwner && ownerTurn);
+            if (m_ExchangePanelView != null)
+                m_ExchangePanelView.SetInteractable(IsOwner && ownerTurn);
+
+            if (m_ExchangePanelRoot != null)
+            {
+                var exCg = m_ExchangePanelRoot.GetComponent<CanvasGroup>();
+                if (exCg == null)
+                    exCg = m_ExchangePanelRoot.gameObject.AddComponent<CanvasGroup>();
+                exCg.alpha = (!ownerTurn && m_DimWhenInactive) ? m_InactiveAlpha : 1f;
+            }
 
             if (m_PanelImage != null)
             {
