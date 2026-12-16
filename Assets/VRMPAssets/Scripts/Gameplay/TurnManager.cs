@@ -19,11 +19,19 @@ namespace XRMultiplayer
             NetworkVariableReadPermission.Everyone,
             NetworkVariableWritePermission.Server);
 
+        /// <summary>Absolute number of completed turns — never wraps, unlike <see cref="m_TurnIndex"/>.</summary>
+        readonly NetworkVariable<int> m_TurnCount = new(0,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
+
         /// <summary>Raised on every client when the current turn changes.</summary>
         public event Action OnTurnChanged;
 
         /// <summary>Index of the current turn inside <see cref="GetOrderedClientIds"/>.</summary>
         public int CurrentTurnIndex => m_TurnIndex.Value;
+
+        /// <summary>Absolute count of turns taken so far (monotonic, never wraps).</summary>
+        public int TurnCount => m_TurnCount.Value;
 
         /// <summary>Client id of the player whose turn it is.</summary>
         public ulong CurrentTurnClientId
@@ -91,6 +99,7 @@ namespace XRMultiplayer
                       $"LocalId={XRINetworkGameManager.LocalId}, CurrentTurn={CurrentTurnClientId}, " +
                       $"TurnIndex={m_TurnIndex.Value}, IsServer={IsServer}, IsOwner={IsOwner}, IsSpawned={IsSpawned}");
             if (!IsLocalTurn) return;
+            if (GameEndManager.Instance != null && GameEndManager.Instance.GameOver) return;
             RequestNextTurnRpc(m_TurnIndex.Value);
         }
 
@@ -106,9 +115,11 @@ namespace XRMultiplayer
                       $"IsServer={IsServer}, IsOwner={IsOwner}, IsSpawned={IsSpawned}, sender={NetworkManager.Singleton?.LocalClientId}");
             if (!IsServer) return;
             if (turnIndex != m_TurnIndex.Value) return;
+            if (GameEndManager.Instance != null && GameEndManager.Instance.GameOver) return;
             var ids = GetOrderedClientIds();
             if (ids.Count == 0) return;
             m_TurnIndex.Value = (m_TurnIndex.Value + 1) % ids.Count;
+            m_TurnCount.Value += 1;
             Debug.Log($"[TurnManager] Turn advanced to index {m_TurnIndex.Value} (client {CurrentTurnClientId})");
         }
 

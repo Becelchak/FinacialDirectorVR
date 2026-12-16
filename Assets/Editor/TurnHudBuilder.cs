@@ -107,18 +107,13 @@ public static class TurnHudBuilder
             EnsurePrefabRegistered(exchangePrefab);
         }
 
+        // GameEndManager — host-side victory detection + replicated result.
+        EnsureNetworkSingleton("GameEndManager", typeof(GameEndManager));
+
         // Personal HUD — world-space canvas following the camera.
         var hudGO = EnsureHudObject("TurnHud", followCamera: true, handleInput: true, showOnlyOnTurn: true);
         hudGO.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
         hudGO.transform.localScale = Vector3.one * 0.0012f;
-
-        // Shared table HUD — floats above the table, rotates via TableHudBillboard.
-        var tableHudGO = EnsureHudObject("TurnTableHud", followCamera: false, handleInput: false, showOnlyOnTurn: false);
-        tableHudGO.transform.SetPositionAndRotation(
-            new Vector3(5.27f, 1.7f, 8.61f), Quaternion.Euler(0f, 180f, 0f));
-        tableHudGO.transform.localScale = Vector3.one * 0.0016f;
-        if (tableHudGO.GetComponent<TableHudBillboard>() == null)
-            Undo.AddComponent<TableHudBillboard>(tableHudGO);
 
         // Personal resources panel — prefab instance, camera-follow via CameraFollowHud.
         EnsurePlayerResourcesPanel();
@@ -128,6 +123,9 @@ public static class TurnHudBuilder
 
         // Exchange price board at the table center (BurseTableHud).
         EnsureMarketBoard();
+
+        // Game-over results panel — local camera-follow window.
+        EnsureGameOverPanel();
 
         WireEndTurnAction(hudGO);
 
@@ -296,6 +294,109 @@ public static class TurnHudBuilder
         {
             PrefabUtility.UnloadPrefabContents(root);
         }
+    }
+
+    /// <summary>
+    /// Creates GameOverPanel.prefab (world-space canvas + camera-follow +
+    /// <see cref="GameOverView"/>) if missing and places an instance in the
+    /// scene. Local-only UI — shows winner and final stats on game over.
+    /// </summary>
+    static void EnsureGameOverPanel()
+    {
+        const string prefabPath = "Assets/Resources/Prefabs/UI/GameOverPanel.prefab";
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+
+        if (prefab == null)
+        {
+            var root = new GameObject("GameOverPanel", typeof(RectTransform));
+            try
+            {
+                var canvas = root.AddComponent<Canvas>();
+                canvas.renderMode = RenderMode.WorldSpace;
+                canvas.additionalShaderChannels = AdditionalCanvasShaderChannels.TexCoord1 |
+                    AdditionalCanvasShaderChannels.TexCoord2 |
+                    AdditionalCanvasShaderChannels.Normal |
+                    AdditionalCanvasShaderChannels.Tangent;
+                root.AddComponent<CanvasScaler>();
+                root.AddComponent<GraphicRaycaster>();
+                root.AddComponent<TrackedDeviceGraphicRaycaster>();
+
+                // Center of view — the panel is the focus at game end.
+                var follower = root.AddComponent<CameraFollowHud>();
+                var fso = new SerializedObject(follower);
+                var foff = fso.FindProperty("m_LocalOffset");
+                if (foff != null)
+                {
+                    foff.vector3Value = new Vector3(0f, 0.05f, 0.9f);
+                    fso.ApplyModifiedPropertiesWithoutUndo();
+                }
+
+                var view = root.AddComponent<GameOverView>();
+
+                // Card panel — hidden until game over.
+                var cardGO = new GameObject("Panel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                var card = cardGO.transform;
+                card.SetParent(root.transform, false);
+                var crt = cardGO.GetComponent<RectTransform>();
+                crt.anchorMin = crt.anchorMax = new Vector2(0.5f, 0.5f);
+                crt.pivot = new Vector2(0.5f, 0.5f);
+                crt.sizeDelta = new Vector2(1150f, 760f);
+                crt.anchoredPosition = Vector2.zero;
+                cardGO.GetComponent<Image>().color = new Color(0.07f, 0.07f, 0.09f, 0.95f);
+                cardGO.SetActive(false);
+
+                CreateTMP(card, "TitleLabel",
+                    new Vector2(0f, 1f), new Vector2(1f, 1f),
+                    new Vector2(30f, -90f), new Vector2(-30f, -20f),
+                    TextAlignmentOptions.Center, 64f, "ИГРА ОКОНЧЕНА")
+                    .GetComponent<TMP_Text>().color = new Color(1f, 0.85f, 0.4f);
+
+                CreateTMP(card, "WinnerLabel",
+                    new Vector2(0f, 1f), new Vector2(1f, 1f),
+                    new Vector2(30f, -160f), new Vector2(-30f, -100f),
+                    TextAlignmentOptions.Center, 48f, "Победитель: —")
+                    .GetComponent<TMP_Text>().color = new Color(0.55f, 0.9f, 0.55f);
+
+                var stats = CreateTMP(card, "StatsLabel",
+                    new Vector2(0f, 0f), new Vector2(1f, 1f),
+                    new Vector2(30f, 20f), new Vector2(-30f, -180f),
+                    TextAlignmentOptions.TopLeft, 34f, "");
+                stats.GetComponent<TMP_Text>().enableWordWrapping = true;
+
+                // Wire view references.
+                var vso = new SerializedObject(view);
+                void SetRef(string prop, Object value)
+                {
+                    var p = vso.FindProperty(prop);
+                    if (p != null) p.objectReferenceValue = value;
+                }
+                SetRef("m_Panel", cardGO);
+                SetRef("m_TitleLabel", card.Find("TitleLabel")?.GetComponent<TMP_Text>());
+                SetRef("m_WinnerLabel", card.Find("WinnerLabel")?.GetComponent<TMP_Text>());
+                SetRef("m_StatsLabel", stats.GetComponent<TMP_Text>());
+                vso.ApplyModifiedPropertiesWithoutUndo();
+
+                prefab = PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        if (prefab == null)
+        {
+            Debug.LogWarning("[TurnHudBuilder] Failed to create GameOverPanel.prefab.");
+            return;
+        }
+
+        if (GameObject.Find("GameOverPanel") != null)
+            return;
+
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+        Undo.RegisterCreatedObjectUndo(go, "Create GameOverPanel");
+        go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        go.transform.localScale = Vector3.one * 0.0012f;
     }
 
     /// <summary>

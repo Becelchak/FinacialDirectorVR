@@ -21,12 +21,19 @@ namespace XRMultiplayer
             XRINetworkGameManager.LocalPlayerColor.Subscribe(SetPlayerColor);
             SetPlayerColor(XRINetworkGameManager.LocalPlayerColor.Value);
             SetPlayerName(XRINetworkGameManager.LocalPlayerName.Value);
+
+            // OnTextSubmitted only fires on keyboard confirm — also commit
+            // the name when the input field loses focus.
+            if (m_PlayerNameInputField != null)
+                m_PlayerNameInputField.onEndEdit.AddListener(SubmitNewPlayerName);
         }
 
         void OnDisable()
         {
             XRINetworkGameManager.LocalPlayerName.Unsubscribe(SetPlayerName);
             XRINetworkGameManager.LocalPlayerColor.Unsubscribe(SetPlayerColor);
+            if (m_PlayerNameInputField != null)
+                m_PlayerNameInputField.onEndEdit.RemoveListener(SubmitNewPlayerName);
         }
 
         /// <summary>

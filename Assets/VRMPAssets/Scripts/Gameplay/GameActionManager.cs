@@ -48,6 +48,13 @@ namespace XRMultiplayer
         {
             ulong senderId = rpcParams.Receive.SenderClientId;
 
+            // Game over — no further actions.
+            if (GameEndManager.Instance != null && GameEndManager.Instance.GameOver)
+            {
+                Debug.LogWarning($"[GameActionManager] Action {actionType} rejected: game over.");
+                return;
+            }
+
             // Only the player whose turn it is may act.
             var tm = TurnManager.Instance;
             if (tm == null || tm.CurrentTurnClientId != senderId)

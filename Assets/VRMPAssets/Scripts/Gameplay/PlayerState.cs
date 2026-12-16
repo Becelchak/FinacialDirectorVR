@@ -206,6 +206,8 @@ namespace XRMultiplayer
         {
             if (!IsOwner || !IsSpawned)
                 return;
+            if (GameEndManager.Instance != null && GameEndManager.Instance.GameOver)
+                return;
             if (m_AutoProduce.Value && !m_ProducedThisTurn.Value)
                 TryProduce("автопроизводство при завершении хода");
         }
@@ -264,6 +266,8 @@ namespace XRMultiplayer
         {
             if (!IsOwner || !IsSpawned)
                 return false;
+            if (GameEndManager.Instance != null && GameEndManager.Instance.GameOver)
+                return false;
             if (m_TrackLevel.Value >= MaxProductionLevel)
             {
                 Debug.Log($"[PlayerState] {name}: уже максимальный {MaxProductionLevel} уровень.");
@@ -307,6 +311,8 @@ namespace XRMultiplayer
         {
             if (!IsOwner || !IsSpawned)
                 return false;
+            if (GameEndManager.Instance != null && GameEndManager.Instance.GameOver)
+                return false;
             if (m_TrackLevel.Value >= MaxProductionLevel)
             {
                 Debug.Log($"[PlayerState] {name}: уже максимальный {MaxProductionLevel} уровень.");
@@ -343,6 +349,8 @@ namespace XRMultiplayer
         {
             if (!IsOwner || !IsSpawned)
                 return;
+            if (GameEndManager.Instance != null && GameEndManager.Instance.GameOver)
+                return;
             if (resourceType < 0 || resourceType >= ResourceCount || amount <= 0 || unitPrice < 0)
                 return;
 
@@ -365,6 +373,8 @@ namespace XRMultiplayer
         public void ApplySellRpc(int resourceType, int amount, int unitPrice)
         {
             if (!IsOwner || !IsSpawned)
+                return;
+            if (GameEndManager.Instance != null && GameEndManager.Instance.GameOver)
                 return;
             if (resourceType < 0 || resourceType >= ResourceCount || amount <= 0 || unitPrice < 0)
                 return;
