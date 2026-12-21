@@ -14,6 +14,8 @@ namespace XRMultiplayer
         [Tooltip("Placeholder/real model prefab instantiated under this object on Bind.")]
         [SerializeField] GameObject m_ModelPrefab;
 
+        [SerializeField] GameObject[] m_ModelPrefabs = new GameObject[PlayerState.ResourceCount];
+
         static readonly Color[] TypeColors =
         {
             new Color(0.25f, 0.25f, 0.28f), // Coal — тёмный
@@ -28,20 +30,32 @@ namespace XRMultiplayer
         GameObject m_ModelInstance;
         MeshRenderer[] m_Renderers;
         MaterialPropertyBlock m_Props;
+        bool m_UsingCustomModel;
 
         /// <summary>Instantiate the model prefab (once) and apply the type tint.</summary>
         public void Bind(PlayerState state)
         {
-            EnsureModelInstance();
-            if (state != null)
-                ApplyTypeColor(state.EnterpriseType);
+            if (state == null)
+                return;
+            EnsureModelInstance(state.EnterpriseType);
+            ApplyTypeColor(state.EnterpriseType);
         }
 
-        void EnsureModelInstance()
+        void EnsureModelInstance(PlayerState.ResourceType type)
         {
-            if (m_ModelInstance != null || m_ModelPrefab == null)
+            if (m_ModelInstance != null)
                 return;
-            m_ModelInstance = Instantiate(m_ModelPrefab, transform);
+
+            int idx = Mathf.Clamp((int)type, 0, PlayerState.ResourceCount - 1);
+            GameObject prefab = (m_ModelPrefabs != null && idx < m_ModelPrefabs.Length && m_ModelPrefabs[idx] != null)
+                ? m_ModelPrefabs[idx]
+                : m_ModelPrefab;
+
+            if (prefab == null)
+                return;
+
+            m_UsingCustomModel = prefab != m_ModelPrefab;
+            m_ModelInstance = Instantiate(prefab, transform);
             m_ModelInstance.name = "ModelInstance";
             // Prefab roots keep their authored local transform — reset position
             // so the model sits exactly at the ModelRoot pivot (its saved scene
@@ -53,7 +67,9 @@ namespace XRMultiplayer
 
         public void ApplyTypeColor(PlayerState.ResourceType type)
         {
-            EnsureModelInstance();
+            EnsureModelInstance(type);
+            if (m_UsingCustomModel)
+                return;
 
             if (m_Renderers == null || m_Renderers.Length == 0)
                 m_Renderers = GetComponentsInChildren<MeshRenderer>(true);
