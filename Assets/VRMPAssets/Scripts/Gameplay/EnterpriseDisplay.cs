@@ -41,6 +41,18 @@ namespace XRMultiplayer
         [Tooltip("Panel euler angles relative to the seat rotation.")]
         [SerializeField] Vector3 m_PanelLocalEuler = Vector3.zero;
 
+        [Header("Manual model transform (optional override)")]
+        [Tooltip("When enabled, the model uses the serialized seat-local " +
+                 "position/euler below instead of riding on the panel frame.")]
+        [SerializeField] bool m_UseManualModelTransform = false;
+
+        [Tooltip("Model position relative to the seat (seat-local: +Z toward the table, +X right).")]
+        [SerializeField] Vector3 m_ModelLocalPosition = new Vector3(0f, 1.166f, 1.2f);
+
+        [Tooltip("Model euler angles relative to the seat rotation " +
+                 "(180° yaw = model faces the player).")]
+        [SerializeField] Vector3 m_ModelLocalEuler = new Vector3(0f, 180f, 0f);
+
         [Header("Exchange panel (left of the player)")]
         [Tooltip("Exchange panel offset from the seat, seat-local space " +
                  "(mirror of the enterprise panel on the other side).")]
@@ -220,13 +232,22 @@ namespace XRMultiplayer
                 m_PanelRoot.SetPositionAndRotation(panelPos, panelRot);
             }
 
-            // Model rides on the panel frame: panelPos + panelRot * offset —
-            // guaranteed to stay synchronized with the panel.
+            // Model: manual seat-local placement, or rides on the panel frame
+            // (panelPos + panelRot * offset — stays synced with the panel).
             if (m_ModelRoot != null)
             {
-                Vector3 modelPos = panelPos + panelRot * m_ModelOffsetFromPanel;
-                Quaternion modelRot = panelRot * Quaternion.Euler(0f, m_ModelYawOffset, 0f);
-                m_ModelRoot.SetPositionAndRotation(modelPos, modelRot);
+                if (m_UseManualModelTransform)
+                {
+                    m_ModelRoot.SetPositionAndRotation(
+                        seat.position + seat.rotation * m_ModelLocalPosition,
+                        seat.rotation * Quaternion.Euler(m_ModelLocalEuler));
+                }
+                else
+                {
+                    Vector3 modelPos = panelPos + panelRot * m_ModelOffsetFromPanel;
+                    Quaternion modelRot = panelRot * Quaternion.Euler(0f, m_ModelYawOffset, 0f);
+                    m_ModelRoot.SetPositionAndRotation(modelPos, modelRot);
+                }
             }
 
             // Exchange panel — same seat-local frame, mirrored offset on the

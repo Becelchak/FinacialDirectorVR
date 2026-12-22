@@ -113,7 +113,7 @@ public static class TurnHudBuilder
         // Personal HUD — world-space canvas following the camera.
         var hudGO = EnsureHudObject("TurnHud", followCamera: true, handleInput: true, showOnlyOnTurn: true);
         hudGO.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-        hudGO.transform.localScale = Vector3.one * 0.0012f;
+        hudGO.transform.localScale = Vector3.one; // ScreenSpaceOverlay — no world scale
 
         // Personal resources panel — prefab instance, camera-follow via CameraFollowHud.
         EnsurePlayerResourcesPanel();
@@ -414,22 +414,33 @@ public static class TurnHudBuilder
             return;
         }
 
-        // Inject CameraFollowHud into the prefab asset (right side of view).
+        // Convert the prefab to a screen-space overlay panel (right-middle
+        // anchor by default — adjust in the prefab inspector as needed).
         var contents = PrefabUtility.LoadPrefabContents(prefabPath);
         try
         {
+            var canvas = contents.GetComponent<Canvas>();
+            if (canvas != null)
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+
             var follower = contents.GetComponent<CameraFollowHud>();
-            if (follower == null)
+            if (follower != null)
+                Object.DestroyImmediate(follower);
+
+            contents.transform.localScale = Vector3.one;
+
+            var resPanel = FindDeepChild(contents.transform, "Resources panel");
+            if (resPanel != null)
             {
-                follower = contents.AddComponent<CameraFollowHud>();
-                var so = new SerializedObject(follower);
-                var off = so.FindProperty("m_LocalOffset");
-                if (off != null)
+                var rt = resPanel.GetComponent<RectTransform>();
+                if (rt != null)
                 {
-                    off.vector3Value = new Vector3(0.6f, 0.02f, 1.0f);
-                    so.ApplyModifiedPropertiesWithoutUndo();
+                    rt.anchorMin = rt.anchorMax = new Vector2(1f, 0.5f);
+                    rt.pivot = new Vector2(1f, 0.5f);
+                    rt.anchoredPosition = new Vector2(-40f, 0f);
                 }
             }
+
             PrefabUtility.SaveAsPrefabAsset(contents, prefabPath);
         }
         finally
@@ -443,6 +454,7 @@ public static class TurnHudBuilder
         var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
         Undo.RegisterCreatedObjectUndo(go, "Create PlayerResources");
         go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        go.transform.localScale = Vector3.one;
     }
 
     /// <summary>
@@ -646,11 +658,12 @@ public static class TurnHudBuilder
             }
         }
 
-        // Canvas setup — same recipe as the working "World Space Canvas".
+        // Canvas setup — personal HUDs render as a screen-space overlay
+        // (same technique as the XR Interaction Simulator control panels).
         var canvas = go.GetComponent<Canvas>();
         if (canvas == null)
             canvas = Undo.AddComponent<Canvas>(go);
-        canvas.renderMode = RenderMode.WorldSpace;
+        canvas.renderMode = followCamera ? RenderMode.ScreenSpaceOverlay : RenderMode.WorldSpace;
         canvas.additionalShaderChannels = AdditionalCanvasShaderChannels.TexCoord1 |
             AdditionalCanvasShaderChannels.TexCoord2 |
             AdditionalCanvasShaderChannels.Normal |
@@ -678,16 +691,22 @@ public static class TurnHudBuilder
         ctrl.hintRoot = FindGO(panel, "HintRoot");
         ctrl.endTurnButton = FindButton(panel, "EndTurnButton");
 
-        // Camera-follow placement (notification-style, no reparenting).
+        // Overlay HUDs are anchored to the screen, not the camera —
+        // CameraFollowHud is only for world-space panels.
         var follower = go.GetComponent<CameraFollowHud>();
-        if (followCamera)
-        {
-            if (follower == null)
-                follower = Undo.AddComponent<CameraFollowHud>(go);
-        }
-        else if (follower != null)
-        {
+        if (follower != null)
             Undo.DestroyObjectImmediate(follower);
+
+        if (followCamera && panel != null)
+        {
+            // Top-center anchor — adjust in the scene/prefab as needed.
+            var prt = panel.GetComponent<RectTransform>();
+            if (prt != null)
+            {
+                prt.anchorMin = prt.anchorMax = new Vector2(0.5f, 1f);
+                prt.pivot = new Vector2(0.5f, 1f);
+                prt.anchoredPosition = new Vector2(0f, -20f);
+            }
         }
 
         return go;

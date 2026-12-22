@@ -128,7 +128,7 @@ namespace XRMultiplayer
         {
             <= 2 => "малое предприятие",
             <= 5 => "среднее предприятие",
-            <= 8 => "крупное предприятие",
+            <= 9 => "крупное предприятие",
             _ => "монополист уровня",
         };
 
@@ -260,9 +260,10 @@ namespace XRMultiplayer
         public int GetUpgradeCost() => m_UpgradeCostPerLevel * m_TrackLevel.Value;
 
         /// <summary>
-        /// Runs one production cycle: consumes CostPerResource of EVERY resource,
-        /// produces the enterprise's own resource with the level bonus, then
-        /// raises the production level by 1. Once per turn.
+        /// Runs one production cycle: consumes CostPerResource of EVERY resource
+        /// and produces the enterprise's own resource with the level bonus.
+        /// Does NOT change the production level — upgrades are money-only
+        /// via <see cref="TryUpgrade"/>. Once per turn.
         /// </summary>
         public bool TryProduce(string reason = "ручное")
         {
@@ -294,12 +295,11 @@ namespace XRMultiplayer
             int own = m_Enterprise.Value;
             m_Resources[own] = m_Resources[own] + output;
 
-            m_TrackLevel.Value = Mathf.Min(m_TrackLevel.Value + 1, MaxProductionLevel);
             m_ProducedThisTurn.Value = true;
 
             Debug.Log($"[PlayerState] {name}: ПРОИЗВОДСТВО ({reason}) — " +
                       $"-{cost} каждого ресурса → +{output} {GetTypeName(EnterpriseType)}, " +
-                      $"уровень {m_TrackLevel.Value}/{MaxProductionLevel}");
+                      $"уровень {m_TrackLevel.Value}/{MaxProductionLevel} (без изменений)");
             LogState("ПОСЛЕ ПРОИЗВОДСТВА");
             CheckVictory();
             return true;

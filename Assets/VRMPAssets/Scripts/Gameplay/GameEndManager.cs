@@ -122,35 +122,31 @@ namespace XRMultiplayer
             }
         }
 
-        /// <summary>Pick the pending winner with the most money; equal money is a draw.</summary>
+        /// <summary>
+        /// Pick the winner among ALL players currently at max level — not just
+        /// the pending set. Pending entries only signal that a round ended with
+        /// somebody at the top; evaluating everyone avoids replication races
+        /// where a TrackLevel update reached the host after the round ended.
+        /// Most money wins; equal money is a draw.
+        /// </summary>
         void ResolveWinners(int round)
         {
             ulong bestId = 0;
             int bestMoney = int.MinValue;
             bool tie = false;
-            var gm = XRINetworkGameManager.Instance;
+            int candidates = 0;
 
-            foreach (var clientId in m_PendingWinners)
+            foreach (var ps in GetPlayerStates())
             {
-                if (gm == null ||
-                    !gm.TryGetPlayerByID(clientId, out XRINetworkPlayer player) ||
-                    player == null)
-                {
-                    Debug.LogWarning($"[GameEndManager] Pending winner {clientId}: player not found — skipped.");
+                if (ps.TrackLevel < PlayerState.MaxProductionLevel)
                     continue;
-                }
-                var ps = player.GetComponent<PlayerState>();
-                if (ps == null)
-                {
-                    Debug.LogWarning($"[GameEndManager] Pending winner {clientId}: no PlayerState — skipped.");
-                    continue;
-                }
+                candidates++;
 
-                Debug.Log($"[GameEndManager] Candidate {clientId}: money={ps.Money}");
+                Debug.Log($"[GameEndManager] Candidate {ps.OwnerClientId}: money={ps.Money}");
                 if (ps.Money > bestMoney)
                 {
                     bestMoney = ps.Money;
-                    bestId = clientId;
+                    bestId = ps.OwnerClientId;
                     tie = false;
                 }
                 else if (ps.Money == bestMoney)
@@ -166,7 +162,7 @@ namespace XRMultiplayer
             m_WinnerClientId.Value = tie ? DrawResult : (long)bestId;
             m_GameOver.Value = true;
 
-            Debug.Log($"[GameEndManager] GAME OVER — round {round}, " +
+            Debug.Log($"[GameEndManager] GAME OVER — round {round}, candidates={candidates}, " +
                       $"winner {(tie ? "DRAW" : bestId.ToString())} " +
                       $"(money {bestMoney}).");
         }
