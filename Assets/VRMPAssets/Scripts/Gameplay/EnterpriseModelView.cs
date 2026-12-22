@@ -4,9 +4,9 @@ namespace XRMultiplayer
 {
     /// <summary>
     /// View-side visual for the enterprise model. Instantiates the assigned
-    /// model prefab under its transform and tints it per
-    /// <see cref="PlayerState.ResourceType"/> so enterprises are
-    /// distinguishable until real per-type models are wired in.
+    /// model prefab under its transform, tints placeholder models per
+    /// <see cref="PlayerState.ResourceType"/>, and toggles Slot_01..Slot_10
+    /// according to the player's current production level.
     /// </summary>
     public class EnterpriseModelView : MonoBehaviour
     {
@@ -18,27 +18,48 @@ namespace XRMultiplayer
 
         static readonly Color[] TypeColors =
         {
-            new Color(0.25f, 0.25f, 0.28f), // Coal — тёмный
-            new Color(0.15f, 0.35f, 0.75f), // Oil — синий
-            new Color(0.20f, 0.75f, 0.55f), // Gas — бирюзовый
-            new Color(0.95f, 0.80f, 0.20f), // Gold — жёлтый
-            new Color(0.65f, 0.35f, 0.20f), // IronOre — рыжий
-            new Color(0.35f, 0.60f, 0.30f), // Timber — зелёный
-            new Color(0.85f, 0.45f, 0.70f), // Agriculture — розовый
+            new Color(0.25f, 0.25f, 0.28f), // Health — тёмный
+            new Color(0.15f, 0.35f, 0.75f), // Food — синий
+            new Color(0.20f, 0.75f, 0.55f), // Transport — бирюзовый
+            new Color(0.95f, 0.80f, 0.20f), // Trade — жёлтый
+            new Color(0.65f, 0.35f, 0.20f), // Repair — рыжий
+            new Color(0.35f, 0.60f, 0.30f), // Sport — зелёный
+            new Color(0.85f, 0.45f, 0.70f), // IT — розовый
         };
 
         GameObject m_ModelInstance;
+        GameObject[] m_Slots;
         MeshRenderer[] m_Renderers;
         MaterialPropertyBlock m_Props;
         bool m_UsingCustomModel;
+        PlayerState m_State;
 
-        /// <summary>Instantiate the model prefab (once) and apply the type tint.</summary>
+        /// <summary>Instantiate the model prefab (once), apply tint and sync level slots.</summary>
         public void Bind(PlayerState state)
         {
             if (state == null)
                 return;
+
+            if (m_State != null)
+                m_State.OnTrackLevelChanged -= OnLevelChanged;
+
+            m_State = state;
+            m_State.OnTrackLevelChanged += OnLevelChanged;
+
             EnsureModelInstance(state.EnterpriseType);
             ApplyTypeColor(state.EnterpriseType);
+            ApplyLevel(state.TrackLevel);
+        }
+
+        void OnDestroy()
+        {
+            if (m_State != null)
+                m_State.OnTrackLevelChanged -= OnLevelChanged;
+        }
+
+        void OnLevelChanged(int newLevel)
+        {
+            ApplyLevel(newLevel);
         }
 
         void EnsureModelInstance(PlayerState.ResourceType type)
@@ -57,12 +78,42 @@ namespace XRMultiplayer
             m_UsingCustomModel = prefab != m_ModelPrefab;
             m_ModelInstance = Instantiate(prefab, transform);
             m_ModelInstance.name = "ModelInstance";
-            // Prefab roots keep their authored local transform — reset position
-            // so the model sits exactly at the ModelRoot pivot (its saved scene
-            // offset would otherwise displace it metres away). Rotation/scale
-            // stay as authored inside the model prefab.
             m_ModelInstance.transform.localPosition = Vector3.zero;
-            m_Renderers = null; // re-collect to include the instance
+            m_Renderers = null;
+
+            CacheSlots();
+        }
+
+        void CacheSlots()
+        {
+            m_Slots = new GameObject[PlayerState.MaxProductionLevel];
+            var children = m_ModelInstance.GetComponentsInChildren<Transform>(true);
+
+            for (int i = 0; i < PlayerState.MaxProductionLevel; i++)
+            {
+                string slotName = $"Slot_{i + 1:00}"; // Slot_01 ... Slot_10
+                foreach (var t in children)
+                {
+                    if (t.name == slotName)
+                    {
+                        m_Slots[i] = t.gameObject;
+                        break;
+                    }
+                }
+            }
+        }
+
+        public void ApplyLevel(int level)
+        {
+            if (m_Slots == null)
+                return;
+
+            int visibleCount = Mathf.Clamp(level, 1, PlayerState.MaxProductionLevel);
+            for (int i = 0; i < m_Slots.Length; i++)
+            {
+                if (m_Slots[i] != null)
+                    m_Slots[i].SetActive(i < visibleCount);
+            }
         }
 
         public void ApplyTypeColor(PlayerState.ResourceType type)

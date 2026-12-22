@@ -19,13 +19,13 @@ namespace XRMultiplayer
         /// <summary>Resource/enterprise types — one per production branch (7 total).</summary>
         public enum ResourceType
         {
-            Coal = 0,
-            Oil = 1,
-            Gas = 2,
-            Gold = 3,
-            IronOre = 4,
-            Timber = 5,
-            Agriculture = 6,
+            Health = 0,
+            Food = 1,
+            Transport = 2,
+            Trade = 3,
+            Repair = 4,
+            Sport = 5,
+            IT = 6,
         }
 
         public const int ResourceCount = 7;
@@ -81,6 +81,7 @@ namespace XRMultiplayer
         public int EnterpriseIndex => m_Enterprise.Value;
         public int Money => m_Money.Value;
         public int TrackLevel => m_TrackLevel.Value;
+        public event System.Action<int> OnTrackLevelChanged;
         public int CostPerResource => m_CostPerResource.Value;
         public int OutputAmount => m_OutputAmount.Value;
         public bool AutoProduce => m_AutoProduce.Value;
@@ -96,13 +97,13 @@ namespace XRMultiplayer
         /// <summary>Display name of a resource/enterprise type.</summary>
         public static string GetTypeName(ResourceType type) => type switch
         {
-            ResourceType.Coal => "Уголь",
-            ResourceType.Oil => "Нефть",
-            ResourceType.Gas => "Газ",
-            ResourceType.Gold => "Золото",
-            ResourceType.IronOre => "Железная руда",
-            ResourceType.Timber => "Древесина",
-            ResourceType.Agriculture => "Сельхозпродукция",
+            ResourceType.Health => "Здоровье",
+            ResourceType.Food => "Питание",
+            ResourceType.Transport => "Транспорт",
+            ResourceType.Trade => "Торговля",
+            ResourceType.Repair => "Ремонт",
+            ResourceType.Sport => "Спорт",
+            ResourceType.IT => "IT",
             _ => type.ToString(),
         };
 
@@ -111,13 +112,13 @@ namespace XRMultiplayer
         {
             return type switch
             {
-                ResourceType.Coal => "Угольная шахта — добыча угля для энергетики и промышленности",
-                ResourceType.Oil => "Нефтяная скважина — добыча нефти для топлива и переработки",
-                ResourceType.Gas => "Газовое месторождение — добыча газа для энергетики и отопления",
-                ResourceType.Gold => "Золотой прииск — добыча золота для ювелирных и валютных операций",
-                ResourceType.IronOre => "Железный рудник — добыча руды для металлургии",
-                ResourceType.Timber => "Лесопилка — заготовка древесины для строительства",
-                ResourceType.Agriculture => "Фермерское хозяйство — производство сельхозпродукции",
+                ResourceType.Health => "Медицинский центр — услуги здравоохранения",
+                ResourceType.Food => "Предприятие питания — производство и доставка еды",
+                ResourceType.Transport => "Транспортная компания — пассажирские и грузовые перевозки",
+                ResourceType.Trade => "Торговая сеть — розничная и оптовая торговля",
+                ResourceType.Repair => "Сервисный центр — ремонт и техническое обслуживание",
+                ResourceType.Sport => "Спортивный комплекс — фитнес и спортивные услуги",
+                ResourceType.IT => "IT-компания — разработка ПО и цифровых сервисов",
                 _ => "Предприятие",
             };
         }
@@ -146,6 +147,7 @@ namespace XRMultiplayer
             m_Enterprise.OnValueChanged += OnStateChanged;
             m_Money.OnValueChanged += OnStateChanged;
             m_TrackLevel.OnValueChanged += OnStateChanged;
+            m_TrackLevel.OnValueChanged += OnTrackLevelValueChanged;
             m_Resources.OnListChanged += OnResourcesChanged;
 
             // Distributed Authority topology forces NetworkVariable write permission
@@ -403,6 +405,11 @@ namespace XRMultiplayer
         {
             if (IsOwner)
                 LogState("ОБНОВЛЕНИЕ");
+        }
+
+        void OnTrackLevelValueChanged(int oldValue, int newValue)
+        {
+            OnTrackLevelChanged?.Invoke(newValue);
         }
 
         // Resource-list changes are too chatty to log individually —
